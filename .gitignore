@@ -1,0 +1,30 @@
+# Build outputs
+bin/
+obj/
+*.dll
+*.pdb
+*.exe
+
+# IDE / Editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Game assets & caches (NEVER commit copyrighted game files)
+UIThemes/
+MelonLoader/
+Sinmai_Data/
+sinmai_Data/
+globalgamemanagers
+globalgamemanagers.assets
+*.assets
+*.resS
+*.acb
+*.awb
+*.acf
+*.ab
+*.stamp
+*.log
+*.mp4
