@@ -11,7 +11,7 @@
 ## 核心特性
 
 1. **主界面原汁原味，入局自动切换**
-   - 启动游戏及 `AdvertiseProcess`（主界面/吸引画面）与等待刷卡界面期间，**100% 保持本体 1.70 原版 UI 与音频**。
+   - 启动游戏及 `AdvertiseProcess`（主界面）与等待刷卡界面期间，**100% 保持本体 1.70 原版 UI 与音频**。
    - 玩家刷卡或选择游客确认加入（`EntryMonitor.DecideEntry` / `DecideEntryFreedom` / `DoneEntry.Init`）后瞬间切换为选定版本的 UI 与音频。
    - 一局结束返回主界面（`AdvertiseProcess`）时，依据快照**无损还原**全部常驻 UI、遮罩、动画与音频库，恢复 1.70 原貌。
 2. **局外 TOML 配置，支持热重载**
@@ -37,12 +37,11 @@
 
 ## 安装与部署
 
-> ⚠️ **本仓库仅包含 Mod 本体代码，不包含任何游戏原始素材或 MelonLoader 文件。请自行从合法拥有的各版本游戏目录中提取所需文件。**
+> ⚠️ **本仓库仅包含 Mod 本体代码，不包含任何游戏原始素材或 MelonLoader 文件。请自行从路边捡到的各版本游戏目录中提取所需文件。**
 
 ### 1. 环境要求
-- 目标游戏：**Sinmai 1.70（Unity 2018.4.7f1）**
 - Mod 加载器：**MelonLoader v0.6.x / v0.7.x（Mono / net35）**
-- 兼容 **AquaMai**（含单人模式 `SinglePlayer` 等）与 **MuNet**。
+- 兼容 **AquaMai**。
 
 ### 2. 部署目录结构
 
@@ -74,7 +73,7 @@
 ```
 
 - 每个主题文件夹**只需复制上述 3 个 UI 文件**（以及可选的 2 个音频文件），**无需**复制 `Managed/`、`level0`、`StreamingAssets` 等其他文件。
-- 首次刷卡切入某个主题时，Mod 会在该主题目录下自动生成 `_maitheme_visual_v6.ab` 和 `.stamp` 缓存文件，后续启动秒级加载。
+- 首次刷卡切入某个主题时，Mod 会在该主题目录下自动生成 `_maitheme_visual_v6.ab` 和 `.stamp` 缓存文件，后续启动秒级加载，第一次加载可能会出现卡顿情况。
 
 ### 3. 配置 `UIThemeSwitcher.toml`
 
@@ -117,29 +116,34 @@ verbose_log = false            # 开启后在 MelonLoader/Latest.log 输出详�
 
 ## 从源码编译
 
-本项目刻意保持 **C# 5 语法兼容**，无论是否安装 .NET SDK / Visual Studio 均可直接编译。
+### 前置要求
 
-### 方式一：使用 PowerShell 脚本（仅需 Windows 自带 .NET Framework 4.x `csc.exe`）
+- .NET Framework 4.7.2+（或 .NET SDK 8.0 及以上）
+- 对应版本的 `MelonLoader.dll`、`0Harmony.dll`
+- 找到从路边捡的 `Assembly-CSharp.dll`、`Assembly-CSharp-firstpass.dll`、`UnityEngine.dll`、`UnityEngine.CoreModule.dll`、`UnityEngine.AnimationModule.dll`、`UnityEngine.AssetBundleModule.dll`、`UnityEngine.DirectorModule.dll`、`UnityEngine.Timeline.dll`、`UnityEngine.UI.dll`、`UnityEngine.UIModule.dll`
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -GameDir "F:\Path\To\Sinmai_1.70"
+### 依赖
+
+将上述 DLL 放到 `Libs/` 文件夹中。
+
+### 构建
+
+```bash
+dotnet build -c Release
 ```
 
-或者分别指定 `MelonLoader\net35` 与 `Sinmai_Data\Managed` 目录：
+未安装 .NET SDK 时，也可直接运行脚本使用 Windows 自带的 `csc.exe` 构建：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 `
-  -MelonDir "F:\Path\To\Sinmai_1.70\MelonLoader\net35" `
-  -ManagedDir "F:\Path\To\Sinmai_1.70\Sinmai_Data\Managed"
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-### 方式二：使用 .NET SDK / MSBuild / Visual Studio
+构建产物会输出到 `bin/Release/` 目录：
 
-```powershell
-dotnet build MaiMaiUIThemeSwitcher.csproj -c Release -p:GameDir="F:\Path\To\Sinmai_1.70"
+```text
+bin/Release/MaiMaiUIThemeSwitcher.dll
 ```
 
-编译产物输出至 `bin\Release\MaiMaiUIThemeSwitcher.dll`。
 
 ---
 

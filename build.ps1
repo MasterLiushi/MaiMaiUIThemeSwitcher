@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$GameDir = "",
+    [string]$LibsDir = (Join-Path $PSScriptRoot "Libs"),
     [string]$MelonDir = "",
     [string]$ManagedDir = "",
     [string]$OutDir = (Join-Path $PSScriptRoot "bin\Release")
@@ -7,20 +7,8 @@
 
 $ErrorActionPreference = "Stop"
 
-if (-not [string]::IsNullOrWhiteSpace($GameDir)) {
-    if ([string]::IsNullOrWhiteSpace($MelonDir)) {
-        $MelonDir = Join-Path $GameDir "MelonLoader\net35"
-    }
-    if ([string]::IsNullOrWhiteSpace($ManagedDir)) {
-        $cand1 = Join-Path $GameDir "Sinmai_Data\Managed"
-        $cand2 = Join-Path $GameDir "sinmai_Data\Managed"
-        $ManagedDir = if (Test-Path $cand1) { $cand1 } else { $cand2 }
-    }
-}
-
-if ([string]::IsNullOrWhiteSpace($MelonDir) -or [string]::IsNullOrWhiteSpace($ManagedDir)) {
-    throw "Usage: .\build.ps1 -GameDir 'C:\Path\To\Sinmai_1.70'  (or pass -MelonDir and -ManagedDir separately)"
-}
+if ([string]::IsNullOrWhiteSpace($MelonDir)) { $MelonDir = $LibsDir }
+if ([string]::IsNullOrWhiteSpace($ManagedDir)) { $ManagedDir = $LibsDir }
 
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) {
@@ -29,9 +17,9 @@ if (-not (Test-Path $csc)) {
 
 $melonDll = Join-Path $MelonDir "MelonLoader.dll"
 $harmonyDll = Join-Path $MelonDir "0Harmony.dll"
-if (-not (Test-Path $melonDll)) { throw "MelonLoader.dll not found in $MelonDir" }
-if (-not (Test-Path $harmonyDll)) { throw "0Harmony.dll not found in $MelonDir" }
-if (-not (Test-Path (Join-Path $ManagedDir "Assembly-CSharp.dll"))) { throw "Assembly-CSharp.dll not found in $ManagedDir" }
+if (-not (Test-Path $melonDll)) { throw "MelonLoader.dll not found in $MelonDir (please copy required DLLs into Libs/)" }
+if (-not (Test-Path $harmonyDll)) { throw "0Harmony.dll not found in $MelonDir (please copy required DLLs into Libs/)" }
+if (-not (Test-Path (Join-Path $ManagedDir "Assembly-CSharp.dll"))) { throw "Assembly-CSharp.dll not found in $ManagedDir (please copy required DLLs into Libs/)" }
 
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 $outDll = Join-Path $OutDir "MaiMaiUIThemeSwitcher.dll"

@@ -13,6 +13,7 @@ obj/
 *.suo
 
 # Game assets & caches (NEVER commit copyrighted game files)
+Libs/
 UIThemes/
 MelonLoader/
 Sinmai_Data/

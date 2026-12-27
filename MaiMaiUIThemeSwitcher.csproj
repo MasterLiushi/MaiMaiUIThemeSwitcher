@@ -8,14 +8,13 @@
     <Optimize>true</Optimize>
     <DebugType>pdbonly</DebugType>
     <Version>3.7.0</Version>
-    <!-- 传入 -p:GameDir="C:\Path\To\Sinmai_1.70" 或分别指定 ManagedDir 与 MelonDir -->
-    <GameDir Condition="'$(GameDir)' == ''">.</GameDir>
-    <ManagedDir Condition="'$(ManagedDir)' == ''">$(GameDir)\Sinmai_Data\Managed</ManagedDir>
-    <MelonDir Condition="'$(MelonDir)' == ''">$(GameDir)\MelonLoader\net35</MelonDir>
+    <LibsDir Condition="'$(LibsDir)' == ''">$(MSBuildProjectDirectory)\Libs</LibsDir>
+    <ManagedDir Condition="'$(ManagedDir)' == ''">$(LibsDir)</ManagedDir>
+    <MelonDir Condition="'$(MelonDir)' == ''">$(LibsDir)</MelonDir>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- MelonLoader & Harmony (支持 MelonLoader 0.6.x / 0.7.x net35) -->
+    <!-- MelonLoader & Harmony (MelonLoader 0.6.x / 0.7.x net35) -->
     <Reference Include="MelonLoader">
       <HintPath>$(MelonDir)\MelonLoader.dll</HintPath>
       <Private>false</Private>
