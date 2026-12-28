@@ -658,7 +658,10 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                     if (rankParent != null) rankParent.anchoredPosition = oldPos;
                 };
 
-                rankParent.anchoredPosition = new Vector2(-190f, -30f);
+                Vector2 targetRankPos = (_pack != null && _pack.Layout != null && _pack.Layout.HasResultLayout)
+                    ? _pack.Layout.ResultRankParentPos
+                    : new Vector2(-190f, -30f);
+                rankParent.anchoredPosition = targetRankPos;
                 clearRankOriginal = themedRank;
             }
             catch (Exception ex)

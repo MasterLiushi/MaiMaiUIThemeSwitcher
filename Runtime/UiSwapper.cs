@@ -298,17 +298,18 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                 }
             }
 
-            // 5. Cross-version layout alignment (DXRating NUM_Rateing offset & CommonMonitor UI_TrackNumber size/positions)
+            // 5. Cross-version layout alignment (DXRating NUM_Rateing offset, CommonMonitor UI_TrackNumber, ResultMonitor layout & animated sprite sync)
             if (pack.Layout != null)
             {
-                swappedCount += ApplyCrossVersionLayoutAdjustments(root, pack.Layout, snapshot);
+                swappedCount += ApplyCrossVersionLayoutAdjustments(root, pack, snapshot);
             }
 
             return swappedCount;
         }
 
-        private static int ApplyCrossVersionLayoutAdjustments(GameObject root, ThemeLayoutMetadata layout, RestoreSnapshot snapshot)
+        private static int ApplyCrossVersionLayoutAdjustments(GameObject root, ThemeAssetPack pack, RestoreSnapshot snapshot)
         {
+            ThemeLayoutMetadata layout = pack.Layout;
             int adjusted = 0;
             var transforms = root.GetComponentsInChildren<RectTransform>(true);
             if (transforms == null) return 0;
@@ -393,6 +394,182 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                             adjusted++;
                         }
                     }
+                }
+            }
+
+            // C. ResultMonitor layout & PPtrCurve animated sprite sync (covers 1.15 ~ 1.65)
+            if (root.GetComponent<Monitor.ResultMonitor>() != null)
+            {
+                adjusted += ApplyResultMonitorAdjustments(root, pack, snapshot);
+            }
+
+            return adjusted;
+        }
+
+        private static int ApplyResultMonitorAdjustments(GameObject root, ThemeAssetPack pack, RestoreSnapshot snapshot)
+        {
+            Transform main = root.transform.Find("Canvas/Main");
+            if (main == null) return 0;
+
+            ThemeLayoutMetadata layout = pack.Layout;
+            int adjusted = 0;
+
+            if (layout != null && layout.HasResultLayout)
+            {
+                // 1. UI_Achievement -> AchievementLogo_Base -> AchievementLogo + optional 1.15 white pill IMG_TitleBack
+                Transform logoBase = main.Find("UI_Achievement/AchievementLogo_Base");
+                if (logoBase != null)
+                {
+                    var logoRt = logoBase.Find("AchievementLogo") as RectTransform;
+                    if (logoRt != null && layout.HasResultAchieveLogo)
+                    {
+                        ApplyRectPos(logoRt, layout.ResultAchieveLogoPos, snapshot);
+                        ApplyRectSize(logoRt, layout.ResultAchieveLogoSize, snapshot, 0);
+                        adjusted++;
+                    }
+
+                    if (layout.HasResultAchieveLogoBack && logoBase.Find("IMG_TitleBack") == null)
+                    {
+                        Sprite backSp = pack.TryGetSpriteByPath("process/result/sprites/ui_rsl_base_achievement_logo", "UI_RSL_Base_Achievement_Logo");
+                        if (backSp != null)
+                        {
+                            var go = new GameObject("IMG_TitleBack", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                            go.layer = logoBase.gameObject.layer;
+                            var brt = go.GetComponent<RectTransform>();
+                            brt.SetParent(logoBase, false);
+                            brt.SetSiblingIndex(0);
+                            brt.anchorMin = new Vector2(0.5f, 0.5f);
+                            brt.anchorMax = new Vector2(0.5f, 0.5f);
+                            brt.pivot = new Vector2(0.5f, 0.5f);
+                            brt.anchoredPosition = layout.ResultAchieveLogoBackPos;
+                            brt.sizeDelta = layout.ResultAchieveLogoBackSize;
+                            brt.localScale = Vector3.one;
+                            var bimg = go.GetComponent<Image>();
+                            bimg.sprite = backSp;
+                            bimg.raycastTarget = false;
+                            adjusted++;
+                        }
+                    }
+                }
+
+                // 2. Achievment_Base/Base_01 (Tiled diagonal stripes in 1.15: 651x44 at (0,0) vs 2000x128 at (84,0) in 1.30+)
+                if (layout.HasResultAchieveBase)
+                {
+                    var b1 = main.Find("UI_Achievement_Base/UI_Achievment/Achievment_Base/Base_01") as RectTransform;
+                    if (b1 != null)
+                    {
+                        ApplyRectPos(b1, layout.ResultAchieveBasePos, snapshot);
+                        ApplyRectSize(b1, layout.ResultAchieveBaseSize, snapshot, 0);
+                        adjusted++;
+                    }
+                    var b2 = main.Find("UI_Achievement/UI_Achievment/Achievment_Base/Base_01") as RectTransform;
+                    if (b2 != null)
+                    {
+                        ApplyRectPos(b2, layout.ResultAchieveBasePos, snapshot);
+                        ApplyRectSize(b2, layout.ResultAchieveBaseSize, snapshot, 0);
+                    }
+                }
+
+                // 3. UI_NewRecord (MYBEST pill position: (-109, 225) in 1.15 vs (-83, 235) in 1.30+)
+                if (layout.HasResultNewRecord)
+                {
+                    var nrRt = main.Find("UI_NewRecord") as RectTransform;
+                    if (nrRt != null)
+                    {
+                        ApplyRectPos(nrRt, layout.ResultNewRecordPos, snapshot);
+                        adjusted++;
+                    }
+                }
+
+                // 4. UI_MusicData/MusicName/GameType (DX/STD badge: 110x52 in 1.15 vs 84x28 in 1.30+)
+                if (layout.HasResultGameType)
+                {
+                    var gtRt = main.Find("UI_MusicData/MusicName/GameType") as RectTransform;
+                    if (gtRt != null)
+                    {
+                        ApplyRectPos(gtRt, layout.ResultGameTypePos, snapshot);
+                        ApplyRectSize(gtRt, layout.ResultGameTypeSize, snapshot, 0);
+                        adjusted++;
+                    }
+                }
+
+                // 5. UI_DXRating -> Base/Base_01 size, IMG_RatingArrow position (right side +285 in 1.15~1.60 vs -57.1 in 1.65+), hide IMG_RatingStar for 1.15~1.60
+                if (layout.HasResultRatingBase)
+                {
+                    var rbRt = main.Find("UI_DXRating/Base/Base_01") as RectTransform;
+                    if (rbRt != null)
+                    {
+                        ApplyRectSize(rbRt, layout.ResultRatingBaseSize, snapshot, 0);
+                        adjusted++;
+                    }
+                }
+                if (layout.HasResultRatingArrow)
+                {
+                    var arrowRt = main.Find("UI_DXRating/DXRating/IMG_RatingArrow") as RectTransform;
+                    if (arrowRt != null)
+                    {
+                        ApplyRectPos(arrowRt, layout.ResultRatingArrowPos, snapshot);
+                        adjusted++;
+                    }
+                    var upArrow1 = main.Find("Null_RatingUP_Directing/UI_RatingUP_Directing/DXRating/Base_01/IMG_RatingArrow") as RectTransform;
+                    if (upArrow1 != null) ApplyRectPos(upArrow1, layout.ResultRatingArrowPos, snapshot);
+                    var upArrow2 = main.Find("Null_RatingUP_Directing/UI_RatingUP_Directing/DXRating/Base_02/IMG_RatingArrow") as RectTransform;
+                    if (upArrow2 != null) ApplyRectPos(upArrow2, layout.ResultRatingArrowPos, snapshot);
+                }
+                if (!layout.HasRatingStar)
+                {
+                    Transform s0 = main.Find("UI_DXRating/DXRating/IMG_RatingStar");
+                    if (s0 != null) s0.gameObject.SetActive(false);
+                    Transform s1 = main.Find("Null_RatingUP_Directing/UI_RatingUP_Directing/DXRating/Base_01/IMG_RatingStar");
+                    if (s1 != null) s1.gameObject.SetActive(false);
+                    Transform s2 = main.Find("Null_RatingUP_Directing/UI_RatingUP_Directing/DXRating/Base_02/UI_RatingStar");
+                    if (s2 != null) s2.gameObject.SetActive(false);
+                }
+
+                // 6. Null_MedalObject/UI_MedalDisplay/Medal_Base (338x120 at (53,-60) in 1.15 vs 328x156 at (47,-79) in 1.30+)
+                if (layout.HasResultMedalBase)
+                {
+                    var mbRt = main.Find("Null_MedalObject/UI_MedalDisplay/Medal_Base") as RectTransform;
+                    if (mbRt != null)
+                    {
+                        ApplyRectPos(mbRt, layout.ResultMedalBasePos, snapshot);
+                        ApplyRectSize(mbRt, layout.ResultMedalBaseSize, snapshot, 0);
+                        adjusted++;
+                    }
+                }
+            }
+
+            // 7. Keep PPtrCurve-animated ResultMonitor sprites themed in LateUpdate
+            //    (overrides Board_BSC/ADV/EXP/MST/MST_Re, UP_In/DOWN_In/STAY_In, and Get_FC/AP/FS/FSD* clips!)
+            if (root.GetComponent<ResultAnimatedSpriteSync>() == null)
+            {
+                var watched = new List<Image>();
+                var musicBg = main.Find("UI_MusicData/MusicName/IMG_Background");
+                if (musicBg != null)
+                {
+                    var img = musicBg.GetComponent<Image>();
+                    if (img != null) watched.Add(img);
+                }
+                var arrow = main.Find("UI_DXRating/DXRating/IMG_RatingArrow");
+                if (arrow != null)
+                {
+                    var img = arrow.GetComponent<Image>();
+                    if (img != null) watched.Add(img);
+                }
+                var medalDisp = main.Find("Null_MedalObject/UI_MedalDisplay");
+                if (medalDisp != null)
+                {
+                    var imgs = medalDisp.GetComponentsInChildren<Image>(true);
+                    for (int k = 0; k < imgs.Length; k++)
+                    {
+                        if (imgs[k] != null) watched.Add(imgs[k]);
+                    }
+                }
+                if (watched.Count > 0)
+                {
+                    var sync = root.AddComponent<ResultAnimatedSpriteSync>();
+                    sync.Initialize(pack, watched.ToArray());
+                    adjusted++;
                 }
             }
 
@@ -674,6 +851,49 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                 }
             }
             return count;
+        }
+    }
+
+    /// <summary>
+    /// Keeps ResultMonitor Image sprites pinned to the active theme when 1.70 AnimationClips
+    /// (Board_BSC/ADV/EXP/MST/MST_Re, UP_In/DOWN_In/STAY_In, Get_FC/AP/FS/FSD*) overwrite
+    /// Image.sprite via PPtrCurves during Animator/Timeline evaluation.
+    /// Runs in LateUpdate (after Animator, before Canvas render) with O(1) dictionary lookup and zero GC.
+    /// </summary>
+    internal sealed class ResultAnimatedSpriteSync : MonoBehaviour
+    {
+        private ThemeAssetPack _pack;
+        private Image[] _watched;
+        private readonly Dictionary<int, Sprite> _cache = new Dictionary<int, Sprite>();
+
+        public void Initialize(ThemeAssetPack pack, Image[] watched)
+        {
+            _pack = pack;
+            _watched = watched;
+        }
+
+        private void LateUpdate()
+        {
+            if (_pack == null || _watched == null) return;
+            for (int i = 0; i < _watched.Length; i++)
+            {
+                Image img = _watched[i];
+                if (img == null) continue;
+                Sprite cur = img.sprite;
+                if (cur == null || _pack.IsOwnedObject(cur)) continue;
+
+                int id = cur.GetInstanceID();
+                Sprite rep;
+                if (!_cache.TryGetValue(id, out rep))
+                {
+                    rep = _pack.TryGetSpriteForExisting(cur, "process/result/");
+                    _cache[id] = rep;
+                }
+                if (rep != null && rep != cur)
+                {
+                    img.sprite = rep;
+                }
+            }
         }
     }
 }

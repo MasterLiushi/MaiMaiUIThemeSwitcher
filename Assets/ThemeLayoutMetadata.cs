@@ -43,6 +43,31 @@ namespace MaiMaiUIThemeSwitcher.Assets
         public float ResultTrackDigitRelX;
         public Color ResultTrackOutlineColor;
 
+        // 4. ResultMonitor Canvas/Main layout (rank parent, rating arrow/star, achievement bar/logo, gameType, medal base)
+        public bool HasResultLayout;
+        public Vector2 ResultRankParentPos;
+        public bool HasResultRatingArrow;
+        public Vector2 ResultRatingArrowPos;
+        public bool HasResultRatingBase;
+        public Vector2 ResultRatingBaseSize;
+        public bool HasResultAchieveLogo;
+        public Vector2 ResultAchieveLogoPos;
+        public Vector2 ResultAchieveLogoSize;
+        public bool HasResultAchieveLogoBack;
+        public Vector2 ResultAchieveLogoBackPos;
+        public Vector2 ResultAchieveLogoBackSize;
+        public bool HasResultAchieveBase;
+        public Vector2 ResultAchieveBasePos;
+        public Vector2 ResultAchieveBaseSize;
+        public bool HasResultNewRecord;
+        public Vector2 ResultNewRecordPos;
+        public bool HasResultGameType;
+        public Vector2 ResultGameTypePos;
+        public Vector2 ResultGameTypeSize;
+        public bool HasResultMedalBase;
+        public Vector2 ResultMedalBasePos;
+        public Vector2 ResultMedalBaseSize;
+
         private sealed class ObjRef
         {
             public int Start;
@@ -182,16 +207,138 @@ namespace MaiMaiUIThemeSwitcher.Assets
                     break;
                 }
 
+                // 3. Parse ResultProcess/Canvas/Main layout
+                foreach (var kv in objs)
+                {
+                    var obj = kv.Value;
+                    if (obj.ClassID != 1) continue;
+                    if (!string.Equals(ReadGoName(buf, obj), "ResultProcess", StringComparison.Ordinal))
+                        continue;
+
+                    long canvasPid = FindChildByName(buf, objs, obj, "Canvas");
+                    if (canvasPid == 0) continue;
+                    long mainPid = FindChildByName(buf, objs, objs[canvasPid], "Main");
+                    if (mainPid == 0) continue;
+
+                    var mainGo = objs[mainPid];
+                    long rankPid = FindChildByName(buf, objs, mainGo, "Null_RankObjectParent");
+                    if (rankPid == 0) continue;
+
+                    Vector2 rPos, rSize;
+                    if (ReadRectTransform(buf, objs, objs[rankPid], out rPos, out rSize))
+                    {
+                        meta.HasResultLayout = true;
+                        meta.ResultRankParentPos = rPos;
+                    }
+
+                    // UI_DXRating -> Base/Base_01 & DXRating/IMG_RatingArrow
+                    long dxrPid = FindChildByName(buf, objs, mainGo, "UI_DXRating");
+                    if (dxrPid != 0)
+                    {
+                        long basePid = FindPath(buf, objs, objs[dxrPid], "Base", "Base_01");
+                        Vector2 bp, bs;
+                        if (basePid != 0 && ReadRectTransform(buf, objs, objs[basePid], out bp, out bs))
+                        {
+                            meta.HasResultRatingBase = true;
+                            meta.ResultRatingBaseSize = bs;
+                        }
+                        long arrowPid = FindPath(buf, objs, objs[dxrPid], "DXRating", "IMG_RatingArrow");
+                        Vector2 ap, asz;
+                        if (arrowPid != 0 && ReadRectTransform(buf, objs, objs[arrowPid], out ap, out asz))
+                        {
+                            meta.HasResultRatingArrow = true;
+                            meta.ResultRatingArrowPos = ap;
+                        }
+                    }
+
+                    // UI_Achievement -> AchievementLogo_Base -> AchievementLogo & optional IMG_TitleBack
+                    long achPid = FindChildByName(buf, objs, mainGo, "UI_Achievement");
+                    if (achPid != 0)
+                    {
+                        long logoBasePid = FindChildByName(buf, objs, objs[achPid], "AchievementLogo_Base");
+                        if (logoBasePid != 0)
+                        {
+                            long logoPid = FindChildByName(buf, objs, objs[logoBasePid], "AchievementLogo");
+                            Vector2 lp, ls;
+                            if (logoPid != 0 && ReadRectTransform(buf, objs, objs[logoPid], out lp, out ls))
+                            {
+                                meta.HasResultAchieveLogo = true;
+                                meta.ResultAchieveLogoPos = lp;
+                                meta.ResultAchieveLogoSize = ls;
+                            }
+                            long backPid = FindChildByName(buf, objs, objs[logoBasePid], "IMG_TitleBack");
+                            Vector2 bkp, bks;
+                            if (backPid != 0 && ReadRectTransform(buf, objs, objs[backPid], out bkp, out bks))
+                            {
+                                meta.HasResultAchieveLogoBack = true;
+                                meta.ResultAchieveLogoBackPos = bkp;
+                                meta.ResultAchieveLogoBackSize = bks;
+                            }
+                        }
+                    }
+
+                    // Achievment_Base/Base_01 (under UI_Achievement_Base in 1.30+, or under UI_Achievement in 1.15)
+                    long achBaseRoot = FindChildByName(buf, objs, mainGo, "UI_Achievement_Base");
+                    if (achBaseRoot == 0) achBaseRoot = achPid;
+                    if (achBaseRoot != 0)
+                    {
+                        long b01Pid = FindPath(buf, objs, objs[achBaseRoot], "UI_Achievment", "Achievment_Base", "Base_01");
+                        Vector2 b01p, b01s;
+                        if (b01Pid != 0 && ReadRectTransform(buf, objs, objs[b01Pid], out b01p, out b01s))
+                        {
+                            meta.HasResultAchieveBase = true;
+                            meta.ResultAchieveBasePos = b01p;
+                            meta.ResultAchieveBaseSize = b01s;
+                        }
+                    }
+
+                    // UI_NewRecord
+                    long nrPid = FindChildByName(buf, objs, mainGo, "UI_NewRecord");
+                    Vector2 nrp, nrs;
+                    if (nrPid != 0 && ReadRectTransform(buf, objs, objs[nrPid], out nrp, out nrs))
+                    {
+                        meta.HasResultNewRecord = true;
+                        meta.ResultNewRecordPos = nrp;
+                    }
+
+                    // UI_MusicData/MusicName/GameType
+                    long gtPid = FindPath(buf, objs, mainGo, "UI_MusicData", "MusicName", "GameType");
+                    Vector2 gtp, gts;
+                    if (gtPid != 0 && ReadRectTransform(buf, objs, objs[gtPid], out gtp, out gts))
+                    {
+                        meta.HasResultGameType = true;
+                        meta.ResultGameTypePos = gtp;
+                        meta.ResultGameTypeSize = gts;
+                    }
+
+                    // Null_MedalObject/UI_MedalDisplay/Medal_Base
+                    long mbPid = FindPath(buf, objs, mainGo, "Null_MedalObject", "UI_MedalDisplay", "Medal_Base");
+                    Vector2 mbp, mbs;
+                    if (mbPid != 0 && ReadRectTransform(buf, objs, objs[mbPid], out mbp, out mbs))
+                    {
+                        meta.HasResultMedalBase = true;
+                        meta.ResultMedalBasePos = mbp;
+                        meta.ResultMedalBaseSize = mbs;
+                    }
+
+                    break;
+                }
+
                 if (logInfo != null)
                 {
                     logInfo(string.Format(
-                        "[LayoutMeta] ratingStar={0} | subTrack={1}({2:0}x{3:0}, mol=({4:0.#},{5:0.#})@{6:0.##}, den=({7:0.#},{8:0.#})@{9:0.##}) | resTrack={10}(pos=({11:0.#},{12:0.#}), sc={13:0.##}/{14:0.##}, relX={15:0.#})",
+                        "[LayoutMeta] ratingStar={0} | subTrack={1}({2:0}x{3:0}, mol=({4:0.#},{5:0.#})@{6:0.##}, den=({7:0.#},{8:0.#})@{9:0.##}) | resTrack={10}(pos=({11:0.#},{12:0.#}), sc={13:0.##}/{14:0.##}, relX={15:0.#}) | resMain={16}(rank=({17:0.#},{18:0.#}), arrowX={19:0.#}, achLogo={20:0}x{21:0}/back={22}, achBase={23:0}x{24:0}, medal={25:0}x{26:0})",
                         meta.HasRatingStar,
                         meta.HasSubTrackLayout, meta.TrackBarSize.x, meta.TrackBarSize.y,
                         meta.MoleculePos.x, meta.MoleculePos.y, meta.MoleculeScale,
                         meta.DenominatorPos.x, meta.DenominatorPos.y, meta.DenominatorScale,
                         meta.HasResultTrackLayout, meta.ResultTrackNumPos.x, meta.ResultTrackNumPos.y,
-                        meta.ResultTrackFillScale, meta.ResultTrackOutlineScale, meta.ResultTrackDigitRelX));
+                        meta.ResultTrackFillScale, meta.ResultTrackOutlineScale, meta.ResultTrackDigitRelX,
+                        meta.HasResultLayout, meta.ResultRankParentPos.x, meta.ResultRankParentPos.y,
+                        meta.ResultRatingArrowPos.x,
+                        meta.ResultAchieveLogoSize.x, meta.ResultAchieveLogoSize.y, meta.HasResultAchieveLogoBack,
+                        meta.ResultAchieveBaseSize.x, meta.ResultAchieveBaseSize.y,
+                        meta.ResultMedalBaseSize.x, meta.ResultMedalBaseSize.y));
                 }
             }
             catch (Exception ex)
@@ -293,6 +440,19 @@ namespace MaiMaiUIThemeSwitcher.Assets
                     return co;
             }
             return null;
+        }
+
+        private static long FindPath(byte[] buf, Dictionary<long, ObjRef> objs, ObjRef root, params string[] names)
+        {
+            ObjRef cur = root;
+            long pid = 0;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (cur == null) return 0;
+                pid = FindChildByName(buf, objs, cur, names[i]);
+                if (pid == 0 || !objs.TryGetValue(pid, out cur)) return 0;
+            }
+            return pid;
         }
 
         private static long FindChildByName(byte[] buf, Dictionary<long, ObjRef> objs, ObjRef go, string childName)

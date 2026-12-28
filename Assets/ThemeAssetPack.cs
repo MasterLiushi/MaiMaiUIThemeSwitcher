@@ -292,7 +292,7 @@ namespace MaiMaiUIThemeSwitcher.Assets
                 return null;
 
             // Protect Prefix-blocked Resources.Load<Sprite> from aspect-ratio mismatches (e.g. TrackStart plates 420x568 vs 420x636)
-            if (_config != null && _config.SkipMismatchedAspectSprites && _baseIndex != null)
+            if (_config != null && _config.SkipMismatchedAspectSprites && _baseIndex != null && !IsAspectCheckBypassed(target))
             {
                 List<SpriteRecord> baseList;
                 if (_baseIndex.SpritesByPath.TryGetValue(norm, out baseList) && baseList != null && baseList.Count > 0)
@@ -331,11 +331,44 @@ namespace MaiMaiUIThemeSwitcher.Assets
             if (_hasBaseDiff && !_changedSpriteIds.Contains(chosen.Sprite.PathID))
                 return null;
 
-            // Protect against layout/text overlap (e.g. TRACK bar 272x76 in 1.30 vs 260x52 in 1.70)
-            if (_config != null && _config.SkipMismatchedAspectSprites && IsAspectSignificantlyDifferent(baseSprite.rect, chosen.Sprite))
+            // Protect against layout/text overlap (e.g. TrackStart 420x568 vs 420x636),
+            // while allowing sprites whose RectTransforms are layout-adjusted or Tiled.
+            if (_config != null && _config.SkipMismatchedAspectSprites &&
+                !IsAspectCheckBypassed(chosen.Sprite) &&
+                IsAspectSignificantlyDifferent(baseSprite.rect, chosen.Sprite))
                 return null;
 
             return GetOrCreateSprite(chosen.Sprite);
+        }
+
+        private bool IsAspectCheckBypassed(SpriteRecord themeSprite)
+        {
+            if (themeSprite == null || string.IsNullOrEmpty(themeSprite.Name))
+                return false;
+
+            string n = themeSprite.Name;
+
+            // 1. CommonMonitor UI_TrackNumber (272x76 in 1.15~1.30 vs 260x52 in 1.55+; resized & digit-aligned by ThemeLayoutMetadata)
+            if (Layout != null && Layout.HasSubTrackLayout &&
+                (string.Equals(n, "UI_UPE_Track_01", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n, "UI_UPE_Track_02", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n, "UI_UPE_Track_03", StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            // 2. ResultMonitor Tiled stripes & layout-adjusted plates (resized & positioned by ThemeLayoutMetadata)
+            if (Layout != null && Layout.HasResultLayout &&
+                (string.Equals(n, "UI_RSL_Base_Achievement", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n, "UI_RSL_Base_DXRATING", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n, "UI_RSL_MedalBase", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n, "UI_RSL_MBase_Parts_01", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(n, "UI_RSL_MBase_Parts_02", StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            // 3. UpperMonitor gameplay song plate (764x296 in 1.15~1.65 vs 792x288 in 1.70 -> ~6.6% diff, safe)
+            if (n.StartsWith("UI_UPE_MBase_", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return false;
         }
 
         private static bool IsAspectSignificantlyDifferent(Rect baseRect, SpriteRecord themeSprite)
