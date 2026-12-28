@@ -395,6 +395,64 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                         }
                     }
                 }
+                // B2. CommonMonitor UI_MusicAchevement/UI_Achivement (764x296 in 1.15~1.65 with baked-in song-title bar vs 792x288 + extra UI_Name/Image in 1.70)
+                else if (layout.HasSubMusicPlateLayout && string.Equals(nm, "UI_MusicAchevement", StringComparison.Ordinal))
+                {
+                    int id = rt.GetInstanceID();
+                    if (!AdjustedLayoutIds.Contains(id))
+                    {
+                        var achRt = rt.Find("UI_Achivement") as RectTransform;
+                        if (achRt != null && achRt.Find("UI_1P") != null)
+                        {
+                            AdjustedLayoutIds.Add(id);
+
+                            ApplyRectPos(achRt, layout.SubMusicPlatePos, snapshot);
+                            ApplyRectSize(achRt, layout.SubMusicPlateSize, snapshot, id);
+
+                            var lvRt = achRt.Find("Lv") as RectTransform;
+                            if (lvRt != null && layout.HasSubMusicLv)
+                                ApplyRectPos(lvRt, layout.SubMusicLvPos, snapshot);
+
+                            var nameRt = achRt.Find("UI_Name") as RectTransform;
+                            if (nameRt != null)
+                            {
+                                if (layout.HasSubMusicName)
+                                    ApplyRectPos(nameRt, layout.SubMusicNamePos, snapshot);
+
+                                Transform extraNameImg = nameRt.Find("Image");
+                                if (extraNameImg != null && !layout.HasSubMusicNameBox)
+                                {
+                                    bool origAct = extraNameImg.gameObject.activeSelf;
+                                    extraNameImg.gameObject.SetActive(false);
+                                    if (snapshot != null)
+                                    {
+                                        GameObject capGo = extraNameImg.gameObject;
+                                        bool capAct = origAct;
+                                        snapshot.Add(() => { if (capGo != null) capGo.SetActive(capAct); });
+                                    }
+                                }
+                            }
+
+                            var p1Rt = achRt.Find("UI_1P") as RectTransform;
+                            if (p1Rt != null && layout.HasSubMusic1P)
+                                ApplyRectPos(p1Rt, layout.SubMusic1PPos, snapshot);
+
+                            var p2Rt = achRt.Find("UI_2P") as RectTransform;
+                            if (p2Rt != null && layout.HasSubMusic2P)
+                                ApplyRectPos(p2Rt, layout.SubMusic2PPos, snapshot);
+
+                            var mcRt = achRt.Find("Modechange") as RectTransform;
+                            if (mcRt != null && layout.HasSubMusicMode)
+                                ApplyRectPos(mcRt, layout.SubMusicModePos, snapshot);
+
+                            var utgRt = achRt.Find("Modechange_Utage") as RectTransform;
+                            if (utgRt != null && layout.HasSubMusicUtage)
+                                ApplyRectPos(utgRt, layout.SubMusicUtagePos, snapshot);
+
+                            adjusted++;
+                        }
+                    }
+                }
             }
 
             // C. ResultMonitor layout & PPtrCurve animated sprite sync (covers 1.15 ~ 1.65)

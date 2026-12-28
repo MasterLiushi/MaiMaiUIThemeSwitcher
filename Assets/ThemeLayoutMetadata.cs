@@ -35,6 +35,24 @@ namespace MaiMaiUIThemeSwitcher.Assets
         public bool HasFreedomNum;
         public Vector2 FreedomNumPos;
 
+        // 2b. CommonMonitor upper-screen gameplay song plate (UI_MusicAchevement/UI_Achivement: 764x296 in 1.15~1.65 vs 792x288 + extra UI_Name/Image in 1.70)
+        public bool HasSubMusicPlateLayout;
+        public Vector2 SubMusicPlatePos;
+        public Vector2 SubMusicPlateSize;
+        public bool HasSubMusicNameBox;
+        public bool HasSubMusicLv;
+        public Vector2 SubMusicLvPos;
+        public bool HasSubMusicName;
+        public Vector2 SubMusicNamePos;
+        public bool HasSubMusic1P;
+        public Vector2 SubMusic1PPos;
+        public bool HasSubMusic2P;
+        public Vector2 SubMusic2PPos;
+        public bool HasSubMusicMode;
+        public Vector2 SubMusicModePos;
+        public bool HasSubMusicUtage;
+        public Vector2 SubMusicUtagePos;
+
         // 3. ResultMonitor UI_FarBackground/TrackNumber/UI_Track
         public bool HasResultTrackLayout;
         public Vector2 ResultTrackNumPos;
@@ -167,6 +185,81 @@ namespace MaiMaiUIThemeSwitcher.Assets
                             }
                         }
                     }
+                    break;
+                }
+
+                // 1b. Parse CommonProcess/RearCanvas/Sub/UI_MusicAchevement/UI_Achivement
+                foreach (var kv in objs)
+                {
+                    var obj = kv.Value;
+                    if (obj.ClassID != 1) continue;
+                    if (!string.Equals(ReadGoName(buf, obj), "CommonProcess", StringComparison.Ordinal))
+                        continue;
+
+                    long achPid = FindPath(buf, objs, obj, "RearCanvas", "Sub", "UI_MusicAchevement", "UI_Achivement");
+                    if (achPid == 0) continue;
+                    var achGo = objs[achPid];
+
+                    Vector2 ap, asz;
+                    if (!ReadRectTransform(buf, objs, achGo, out ap, out asz))
+                        continue;
+
+                    meta.HasSubMusicPlateLayout = true;
+                    meta.SubMusicPlatePos = ap;
+                    meta.SubMusicPlateSize = asz;
+
+                    long namePid = FindChildByName(buf, objs, achGo, "UI_Name");
+                    if (namePid != 0)
+                    {
+                        Vector2 np, ns;
+                        if (ReadRectTransform(buf, objs, objs[namePid], out np, out ns))
+                        {
+                            meta.HasSubMusicName = true;
+                            meta.SubMusicNamePos = np;
+                        }
+                        meta.HasSubMusicNameBox = FindChildByName(buf, objs, objs[namePid], "Image") != 0;
+                    }
+
+                    long lvPid = FindChildByName(buf, objs, achGo, "Lv");
+                    Vector2 lvp, lvs;
+                    if (lvPid != 0 && ReadRectTransform(buf, objs, objs[lvPid], out lvp, out lvs))
+                    {
+                        meta.HasSubMusicLv = true;
+                        meta.SubMusicLvPos = lvp;
+                    }
+
+                    long p1Pid = FindChildByName(buf, objs, achGo, "UI_1P");
+                    Vector2 p1p, p1s;
+                    if (p1Pid != 0 && ReadRectTransform(buf, objs, objs[p1Pid], out p1p, out p1s))
+                    {
+                        meta.HasSubMusic1P = true;
+                        meta.SubMusic1PPos = p1p;
+                    }
+
+                    long p2Pid = FindChildByName(buf, objs, achGo, "UI_2P");
+                    Vector2 p2p, p2s;
+                    if (p2Pid != 0 && ReadRectTransform(buf, objs, objs[p2Pid], out p2p, out p2s))
+                    {
+                        meta.HasSubMusic2P = true;
+                        meta.SubMusic2PPos = p2p;
+                    }
+
+                    long mcPid = FindChildByName(buf, objs, achGo, "Modechange");
+                    Vector2 mcp, mcs;
+                    if (mcPid != 0 && ReadRectTransform(buf, objs, objs[mcPid], out mcp, out mcs))
+                    {
+                        meta.HasSubMusicMode = true;
+                        meta.SubMusicModePos = mcp;
+                    }
+
+                    long utgPid = FindChildByName(buf, objs, achGo, "Modechange_Utage");
+                    Vector2 utgp, utgs;
+                    if (utgPid != 0 && ReadRectTransform(buf, objs, objs[utgPid], out utgp, out utgs))
+                    {
+                        meta.HasSubMusicUtage = true;
+                        meta.SubMusicUtagePos = utgp;
+                    }
+
                     break;
                 }
 
