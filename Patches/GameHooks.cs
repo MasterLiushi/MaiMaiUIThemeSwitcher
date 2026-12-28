@@ -12,6 +12,8 @@ namespace MaiMaiUIThemeSwitcher.Patches
     public static class GameHooks
     {
         private static bool _insideCreateInstance;
+        private static readonly FieldInfo DoneEntryMonitorsField =
+            typeof(DoneEntry).GetField("Monitors", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
         public static void ApplyAll(HarmonyLib.Harmony harmony, Action<string> logInfo, Action<string> logWarn)
         {
@@ -228,19 +230,61 @@ namespace MaiMaiUIThemeSwitcher.Patches
             ThemeController.OnReturnToAdvertise();
         }
 
-        private static void EntryMonitor_DecideEntry_Postfix()
+        private static void EntryMonitor_DecideEntry_Postfix(EntryMonitor __instance)
         {
-            ThemeController.OnPlayerEntered("EntryMonitor.DecideEntry");
+            if (__instance != null && __instance.IsDecide)
+                ThemeController.OnPlayerEntered("EntryMonitor.DecideEntry");
         }
 
-        private static void EntryMonitor_DecideEntryFreedom_Postfix()
+        private static void EntryMonitor_DecideEntryFreedom_Postfix(EntryMonitor __instance)
         {
-            ThemeController.OnPlayerEntered("EntryMonitor.DecideEntryFreedom");
+            if (__instance != null && __instance.IsDecide)
+                ThemeController.OnPlayerEntered("EntryMonitor.DecideEntryFreedom");
         }
 
-        private static void DoneEntry_Init_Postfix()
+        private static void DoneEntry_Init_Postfix(DoneEntry __instance)
         {
-            ThemeController.OnPlayerEntered("DoneEntry.Init");
+            // DoneEntry.Init also runs when the user cancels / times out of EntryProcess with 0 players
+            // (fading straight back to AdvertiseProcess). Only activate theme if at least one player actually joined!
+            bool anyJoined = false;
+            try
+            {
+                var monitors = (__instance != null && DoneEntryMonitorsField != null)
+                    ? DoneEntryMonitorsField.GetValue(__instance) as System.Collections.Generic.List<EntryMonitor>
+                    : null;
+                if (monitors != null)
+                {
+                    for (int i = 0; i < monitors.Count; i++)
+                    {
+                        var m = monitors[i];
+                        if (m != null && m.IsDecide)
+                        {
+                            anyJoined = true;
+                            break;
+                        }
+                    }
+                }
+                if (!anyJoined)
+                {
+                    var udm = MAI2.Util.Singleton<Manager.UserDataManager>.Instance;
+                    if (udm != null)
+                    {
+                        for (int i = 0; i < 2; i++)
+                        {
+                            var ud = udm.GetUserData(i);
+                            if (ud != null && ud.IsEntry)
+                            {
+                                anyJoined = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (anyJoined)
+                ThemeController.OnPlayerEntered("DoneEntry.Init");
         }
 
         private static bool TownController_SetFestaBGActive_Prefix()
