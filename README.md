@@ -4,7 +4,7 @@
 
 **无需拆包、无需 Unity Editor、无需任何离线重打包脚本**——只需将任意历史版本的原始游戏资产文件放入 `UIThemes/<版本名>/` 目录并在局外 TOML 配置文件中选择版本，即可在刷卡/游客进入游戏后无缝切换为对应版本的完整动态 UI 与原版 BGM/音效。
 
-> **已实测通过版本范围：`1.20` ～ `1.65` 全系列**（包括 1.20 UNiVERSE、1.25 UNiVERSE PLUS、1.30 FESTiVAL、1.35 FESTiVAL PLUS、1.40 BUDDiES、1.45 BUDDiES PLUS、1.50 PRiSM、1.55 PRiSM PLUS、1.60 CiRCLE、1.65 CiRCLE PLUS）。
+> **已实测通过版本范围：`1.15` ～ `1.65` 全系列**（包括 1.15 Splash Plus 1.20 UNiVERSE、1.25 UNiVERSE PLUS、1.30 FESTiVAL、1.35 FESTiVAL PLUS、1.40 BUDDiES、1.45 BUDDiES PLUS、1.50 PRiSM、1.55 PRiSM PLUS、1.60 CiRCLE、1.65 CiRCLE PLUS）。
 
 ---
 
