@@ -27,6 +27,7 @@ namespace MaiMaiUIThemeSwitcher.Assets
         public string ThemeFolder { get; private set; }
         public ResourceIndex ThemeIndex { get; private set; }
         public ThemeDiffStats Stats { get; private set; }
+        public ThemeLayoutMetadata Layout { get; private set; }
 
         private readonly ModConfig _config;
         private readonly ResourceIndex _baseIndex;
@@ -66,6 +67,7 @@ namespace MaiMaiUIThemeSwitcher.Assets
 
             Stats.ThemeTotalTextures = themeIndex.TexturesById.Count;
             Stats.ThemeTotalSprites = themeIndex.SpritesById.Count;
+            Layout = ThemeLayoutMetadata.Load(themeFolder, themeIndex, logInfo, logWarn);
 
             if (baseIndex != null && config.SkipIdenticalTextures)
             {

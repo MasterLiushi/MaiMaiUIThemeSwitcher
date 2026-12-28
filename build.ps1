@@ -28,6 +28,7 @@ $sources = @(
     (Join-Path $PSScriptRoot "MaiMaiUIThemeSwitcherMod.cs"),
     (Join-Path $PSScriptRoot "Config\TomlConfig.cs"),
     (Join-Path $PSScriptRoot "Assets\UnityAssetsReader.cs"),
+    (Join-Path $PSScriptRoot "Assets\ThemeLayoutMetadata.cs"),
     (Join-Path $PSScriptRoot "Assets\VisualBundleBuilder.cs"),
     (Join-Path $PSScriptRoot "Assets\ThemeAssetPack.cs"),
     (Join-Path $PSScriptRoot "Runtime\UiSwapper.cs"),

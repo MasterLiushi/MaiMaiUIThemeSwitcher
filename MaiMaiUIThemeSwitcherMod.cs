@@ -6,7 +6,7 @@ using MaiMaiUIThemeSwitcher.Runtime;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(MaiMaiUIThemeSwitcherMod), "MaiMaiUIThemeSwitcher", "3.7.0", "MaiMaiUIThemeSwitcher")]
+[assembly: MelonInfo(typeof(MaiMaiUIThemeSwitcherMod), "MaiMaiUIThemeSwitcher", "3.10.0", "MaiMaiUIThemeSwitcher")]
 [assembly: MelonGame("sega-interactive", "Sinmai")]
 
 namespace MaiMaiUIThemeSwitcher

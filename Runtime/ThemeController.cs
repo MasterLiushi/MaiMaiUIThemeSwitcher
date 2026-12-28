@@ -335,6 +335,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                 AudioSwapper.Deactivate(_logInfo, _logWarn);
                 int restored = _persistentSnapshot.Count;
                 _persistentSnapshot.RestoreAll();
+                UiSwapper.ClearLayoutTracking();
                 IsActive = false;
                 LogInfo(string.Format("[UI Theme OFF] Returned to AdvertiseProcess -> restored {0} persistent UI references to 1.70 default.", restored));
             }
@@ -467,6 +468,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                     obj == ActiveVisualBundle.SubBgPrefab ||
                     obj == ActiveVisualBundle.ChangeScreenMainPrefab ||
                     obj == ActiveVisualBundle.ChangeScreenAltPrefab ||
+                    obj == ActiveVisualBundle.ChangeScreenSplashPrefab ||
                     obj == ActiveVisualBundle.ChangeScreenSubPrefab ||
                     obj == ActiveVisualBundle.ResultBgPrefab)
                     return true;

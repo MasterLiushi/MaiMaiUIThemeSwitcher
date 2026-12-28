@@ -72,6 +72,14 @@ namespace MaiMaiUIThemeSwitcher.Runtime
         private static readonly FieldInfo AchieveSheetField =
             typeof(CommonPrefab).GetField("_achieveSheetTable", BindingFlags.Static | BindingFlags.NonPublic);
 
+        // Guard against double-shifting persistent layout elements (IMG_DXRating / UI_TrackNumber)
+        private static readonly HashSet<int> AdjustedLayoutIds = new HashSet<int>();
+
+        public static void ClearLayoutTracking()
+        {
+            AdjustedLayoutIds.Clear();
+        }
+
         /// <summary>
         /// Walks a GameObject hierarchy and swaps all matched Sprites/Textures to the active theme.
         /// If snapshot != null, records every change for lossless restoration later.
@@ -290,7 +298,168 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                 }
             }
 
+            // 5. Cross-version layout alignment (DXRating NUM_Rateing offset & CommonMonitor UI_TrackNumber size/positions)
+            if (pack.Layout != null)
+            {
+                swappedCount += ApplyCrossVersionLayoutAdjustments(root, pack.Layout, snapshot);
+            }
+
             return swappedCount;
+        }
+
+        private static int ApplyCrossVersionLayoutAdjustments(GameObject root, ThemeLayoutMetadata layout, RestoreSnapshot snapshot)
+        {
+            int adjusted = 0;
+            var transforms = root.GetComponentsInChildren<RectTransform>(true);
+            if (transforms == null) return 0;
+
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                RectTransform rt = transforms[i];
+                if (rt == null) continue;
+                string nm = rt.name;
+
+                // A. IMG_DXRating: 1.65+ added IMG_RatingStar and shifted NUM_Rateing left by ~8.8px (S) / ~34.5px (L).
+                // For themes without IMG_RatingStar (1.15 ~ 1.60), shift NUM_Rateing back right into the digit slots!
+                if (!layout.HasRatingStar && string.Equals(nm, "IMG_DXRating", StringComparison.Ordinal))
+                {
+                    int id = rt.GetInstanceID();
+                    if (!AdjustedLayoutIds.Contains(id))
+                    {
+                        Transform starTr = rt.Find("IMG_RatingStar");
+                        Transform numTr = rt.Find("NUM_Rateing") ?? rt.Find("NUM_Rating");
+                        RectTransform numRt = numTr as RectTransform;
+                        if (starTr != null && numRt != null)
+                        {
+                            AdjustedLayoutIds.Add(id);
+                            float dx = rt.sizeDelta.x > 260f ? 34.5f : 8.8f;
+                            Vector2 origPos = numRt.anchoredPosition;
+                            bool origStarActive = starTr.gameObject.activeSelf;
+
+                            numRt.anchoredPosition = new Vector2(origPos.x + dx, origPos.y);
+                            starTr.gameObject.SetActive(false);
+
+                            if (snapshot != null)
+                            {
+                                int capId = id;
+                                RectTransform capNum = numRt;
+                                Vector2 capPos = origPos;
+                                GameObject capStar = starTr.gameObject;
+                                bool capStarAct = origStarActive;
+                                snapshot.Add(() =>
+                                {
+                                    AdjustedLayoutIds.Remove(capId);
+                                    if (capNum != null) capNum.anchoredPosition = capPos;
+                                    if (capStar != null) capStar.SetActive(capStarAct);
+                                });
+                            }
+                            adjusted++;
+                        }
+                    }
+                }
+                // B. CommonMonitor UI_TrackNumber: 1.15~1.30 use 272x76 ribbon with different digit positions/scales vs 1.55+ (260x52)
+                else if (layout.HasSubTrackLayout && string.Equals(nm, "UI_TrackNumber", StringComparison.Ordinal))
+                {
+                    int id = rt.GetInstanceID();
+                    if (!AdjustedLayoutIds.Contains(id))
+                    {
+                        var molRt = rt.Find("IMG_Molecule") as RectTransform;
+                        var denRt = rt.Find("IMG_Denominator") as RectTransform;
+                        if (molRt != null && denRt != null)
+                        {
+                            AdjustedLayoutIds.Add(id);
+
+                            ApplyRectSize(rt, layout.TrackBarSize, snapshot, id);
+                            ApplyRectPos(molRt, layout.MoleculePos, snapshot);
+                            ApplyCounterScale0(molRt.GetComponent<SpriteCounter>(), layout.MoleculeScale, snapshot);
+                            ApplyRectPos(denRt, layout.DenominatorPos, snapshot);
+                            ApplyCounterScale0(denRt.GetComponent<SpriteCounter>(), layout.DenominatorScale, snapshot);
+
+                            var freeRt = rt.Find("Freedom") as RectTransform;
+                            if (freeRt != null)
+                            {
+                                if (layout.HasFreedom) ApplyRectPos(freeRt, layout.FreedomPos, snapshot);
+                                var baseRt = freeRt.Find("Base") as RectTransform;
+                                if (baseRt != null && layout.HasFreedomBase)
+                                {
+                                    ApplyRectPos(baseRt, layout.FreedomBasePos, snapshot);
+                                    ApplyRectSize(baseRt, layout.FreedomBaseSize, snapshot, 0);
+                                }
+                                var numRt = freeRt.Find("NUM_Track") as RectTransform;
+                                if (numRt != null && layout.HasFreedomNum)
+                                    ApplyRectPos(numRt, layout.FreedomNumPos, snapshot);
+                            }
+
+                            adjusted++;
+                        }
+                    }
+                }
+            }
+
+            return adjusted;
+        }
+
+        private static void ApplyRectPos(RectTransform rt, Vector2 newPos, RestoreSnapshot snapshot)
+        {
+            if (rt == null) return;
+            Vector2 orig = rt.anchoredPosition;
+            if ((orig - newPos).sqrMagnitude < 0.001f) return;
+            rt.anchoredPosition = newPos;
+            if (snapshot != null)
+            {
+                RectTransform cap = rt;
+                Vector2 saved = orig;
+                snapshot.Add(() => { if (cap != null) cap.anchoredPosition = saved; });
+            }
+        }
+
+        private static void ApplyRectSize(RectTransform rt, Vector2 newSize, RestoreSnapshot snapshot, int trackingId)
+        {
+            if (rt == null) return;
+            Vector2 orig = rt.sizeDelta;
+            if ((orig - newSize).sqrMagnitude < 0.001f)
+            {
+                if (trackingId != 0 && snapshot != null)
+                {
+                    int capId = trackingId;
+                    snapshot.Add(() => AdjustedLayoutIds.Remove(capId));
+                }
+                return;
+            }
+            rt.sizeDelta = newSize;
+            if (snapshot != null)
+            {
+                RectTransform cap = rt;
+                Vector2 saved = orig;
+                int capId = trackingId;
+                snapshot.Add(() =>
+                {
+                    if (capId != 0) AdjustedLayoutIds.Remove(capId);
+                    if (cap != null) cap.sizeDelta = saved;
+                });
+            }
+        }
+
+        private static void ApplyCounterScale0(SpriteCounter sc, float newScale, RestoreSnapshot snapshot)
+        {
+            if (sc == null || sc.FrameList == null || sc.FrameList.Count == 0 || newScale <= 0.05f) return;
+            float orig = sc.FrameList[0].Scale;
+            if (Mathf.Abs(orig - newScale) < 0.005f) return;
+            sc.FrameList[0].Scale = newScale;
+            sc.SetAllDirty();
+            if (snapshot != null)
+            {
+                SpriteCounter cap = sc;
+                float saved = orig;
+                snapshot.Add(() =>
+                {
+                    if (cap != null && cap.FrameList != null && cap.FrameList.Count > 0)
+                    {
+                        cap.FrameList[0].Scale = saved;
+                        cap.SetAllDirty();
+                    }
+                });
+            }
         }
 
         /// <summary>

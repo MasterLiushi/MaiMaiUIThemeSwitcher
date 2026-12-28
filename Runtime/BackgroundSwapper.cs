@@ -29,6 +29,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
         public GameObject SubBgPrefab { get; private set; }
         public GameObject ChangeScreenMainPrefab { get; private set; }
         public GameObject ChangeScreenAltPrefab { get; private set; }
+        public GameObject ChangeScreenSplashPrefab { get; private set; }
         public GameObject ChangeScreenSubPrefab { get; private set; }
         public GameObject ResultBgPrefab { get; private set; }
         public Sprite TrackStartTownSprite { get; private set; }
@@ -50,6 +51,11 @@ namespace MaiMaiUIThemeSwitcher.Runtime
         private ThemeAssetPack _pack;
         private bool _loggedCsMainDiag;
         private bool _loggedCsSubDiag;
+        private bool _isSinglePlayerDetected;
+        private bool _patchedSplashTransitionPrefab;
+        private Material _defaultSpriteMaterial;
+        private Sprite _mask1080Sprite;
+        private readonly List<Material> _ownedMaterials = new List<Material>();
 
         private static readonly FieldInfo CommonBgCtrlField =
             typeof(CommonMonitor).GetField("_backgroundController", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -131,6 +137,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                 SubBgPrefab = ab.LoadAsset<GameObject>(VisualBundleBuilder.PathSubBg),
                 ChangeScreenMainPrefab = ab.LoadAsset<GameObject>(VisualBundleBuilder.PathChangeScreenMain),
                 ChangeScreenAltPrefab = ab.LoadAsset<GameObject>(VisualBundleBuilder.PathChangeScreenAlt),
+                ChangeScreenSplashPrefab = ab.LoadAsset<GameObject>(VisualBundleBuilder.PathChangeScreenSplash),
                 ChangeScreenSubPrefab = ab.LoadAsset<GameObject>(VisualBundleBuilder.PathChangeScreenSub),
                 ResultBgPrefab = ab.LoadAsset<GameObject>(VisualBundleBuilder.PathResultBg),
                 TrackStartTownSprite = ab.LoadAsset<Sprite>(VisualBundleBuilder.PathTrackStartTown),
@@ -189,15 +196,35 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             var rCsAlt = VisualPrefabHydrator.HydrateRoot(vtb.ChangeScreenAltPrefab, VisualBundleBuilder.PathChangeScreenAlt, plans, pack, logWarn);
             var rCs2 = VisualPrefabHydrator.HydrateRoot(vtb.ChangeScreenSubPrefab, VisualBundleBuilder.PathChangeScreenSub, plans, pack, logWarn);
 
+            // 1.15 (Splash/SplashPlus) pre-instantiation prefab polish:
+            // Because Unity AnimatorState.writeDefaultValues=true writes the prefab's serialized defaults
+            // during Idle (before FadeProcess.OnLateUpdate calls SetTrigger("In")), patch Sub_ChangeScreen's
+            // prefab alpha=0 BEFORE any Instantiate() so frame 0 starts cleanly hidden with ZERO flash!
+            // (Note: ChangeScreen_04 already starts hidden via _WaveFillAmount=-1 while Sprites MUST stay active!)
+            if (detectedVer > 0 && detectedVer < 220 && vtb.ChangeScreenSubPrefab != null)
+            {
+                var subImgs = vtb.ChangeScreenSubPrefab.GetComponentsInChildren<Image>(true);
+                if (subImgs != null)
+                {
+                    for (int i = 0; i < subImgs.Length; i++)
+                    {
+                        if (subImgs[i] == null) continue;
+                        var c = subImgs[i].color;
+                        subImgs[i].color = new Color(c.r, c.g, c.b, 0f);
+                    }
+                }
+            }
+
             if (logInfo != null)
             {
                 logInfo(string.Format(
-                    "Loaded visual bundle v6 for '{0}' (cached={1}, ver={2}, plus={3}): MainBG={4}({5}), SubBG={6}({7}), CS01={8}({9}), CS02={10}({11}), SubCS={12}({13}), ResultBG={14}(clips={15}), ClearRanks={16}/14, TrackStart={17}",
+                    "Loaded visual bundle v9 for '{0}' (cached={1}, ver={2}, plus={3}): MainBG={4}({5}), SubBG={6}({7}), CS01={8}({9}), CS02={10}({11}), CS04={12}, SubCS={13}({14}), ResultBG={15}(clips={16}), ClearRanks={17}/14, TrackStart={18}",
                     themeName, buildRes.WasCached, detectedVer, isPlus,
                     vtb.MainBgPrefab != null, rMain.Strategy,
                     vtb.SubBgPrefab != null, rSub.Strategy,
                     vtb.ChangeScreenMainPrefab != null, rCs1.Strategy,
                     vtb.ChangeScreenAltPrefab != null, rCsAlt.Strategy,
+                    vtb.ChangeScreenSplashPrefab != null,
                     vtb.ChangeScreenSubPrefab != null, rCs2.Strategy,
                     vtb.ResultBgPrefab != null, vtb._resultBgClips.Count,
                     vtb._clearRankPrefabs.Count,
@@ -211,6 +238,9 @@ namespace MaiMaiUIThemeSwitcher.Runtime
         {
             if (normalizedResourcePath == VisualBundleBuilder.PathChangeScreenMain)
             {
+                // 1.15 Splash PLUS uses ChangeScreen_04 (green rising soda wave + white bubbles)!
+                if (DetectedVersionCode > 0 && DetectedVersionCode < 220 && ChangeScreenSplashPrefab != null)
+                    return ChangeScreenSplashPrefab;
                 // PLUS versions (1.35, 1.45, 1.55, 1.65) use ChangeScreen_02 (character/PLUS curtain),
                 // while Base versions (1.30, 1.40, 1.50, 1.60) use ChangeScreen_01!
                 if (IsPlusVersion && ChangeScreenAltPrefab != null)
@@ -219,6 +249,8 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             }
             if (normalizedResourcePath == VisualBundleBuilder.PathChangeScreenAlt)
                 return ChangeScreenAltPrefab;
+            if (normalizedResourcePath == VisualBundleBuilder.PathChangeScreenSplash)
+                return ChangeScreenSplashPrefab;
             if (normalizedResourcePath == VisualBundleBuilder.PathChangeScreenSub)
                 return ChangeScreenSubPrefab;
             return null;
@@ -248,6 +280,11 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                 planPath = VisualBundleBuilder.PathChangeScreenAlt;
                 isMainCs = true;
             }
+            else if (n.StartsWith("ChangeScreen_04", StringComparison.OrdinalIgnoreCase))
+            {
+                planPath = null; // 1.15 SpriteRenderer + ParticleSystem transition (no UGUI hydration needed)
+                isMainCs = true;
+            }
             else if (n.StartsWith("Sub_ChangeScreen", StringComparison.OrdinalIgnoreCase))
             {
                 planPath = VisualBundleBuilder.PathChangeScreenSub;
@@ -259,7 +296,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             }
 
             HydrateResult res = null;
-            if (HydratePlans != null)
+            if (HydratePlans != null && !string.IsNullOrEmpty(planPath))
                 res = VisualPrefabHydrator.HydrateRoot(instance, planPath, HydratePlans, _pack, logWarn);
 
             // Select Sub_01 (index 0) for Base versions (1.50, 1.60) and Sub_02 (index 1) for PLUS versions (1.55, 1.65)!
@@ -273,6 +310,35 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                     {
                         try { multi.ChangeSprite(targetIdx); } catch { }
                     }
+                }
+            }
+
+            // 1.15 Splash PLUS transition pacing & performance optimization:
+            // ChangeScreen_04's native In/Out clip is only 0.25s (15f), whereas Sub_ChangeScreen is 0.667s (40f)!
+            // FadeProcess triggers heavy synchronous scene loading (ProcessingProcess) the instant ChangeScreen_04
+            // reaches normalizedTime >= 1.0, which previously froze Sub_ChangeScreen at 37% opacity and froze
+            // rising bubbles mid-air! Slowing ChangeScreen_04 to 0.45x (~0.56s) and speeding Sub_ChangeScreen
+            // to 1.35x (~0.49s) makes the green soda wave rise smoothly AND ensures both curtains finish 100%
+            // cleanly before FadeProcess starts loading the next process (and on Out, Sub finishes before destroy!).
+            if (DetectedVersionCode > 0 && DetectedVersionCode < 220)
+            {
+                var anim = instance.GetComponent<Animator>();
+                if (isMainCs && n.StartsWith("ChangeScreen_04", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (anim != null) anim.speed = 0.45f;
+                    if (instance.transform.lossyScale.x < 0.01f)
+                    {
+                        var spTr = instance.transform.Find("Sprites");
+                        if (spTr != null) spTr.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        WarmStartSplashTransitionBubbles(instance);
+                    }
+                }
+                else if (isSubCs)
+                {
+                    if (anim != null) anim.speed = 1.35f;
                 }
             }
 
@@ -302,6 +368,30 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             var commonMonitors = UnityEngine.Object.FindObjectsOfType<CommonMonitor>();
             if (commonMonitors == null || commonMonitors.Length == 0)
                 return 0;
+
+            // Detect 1P SinglePlayer mode (e.g. AquaMai SinglePlayer) reliably even on landscape 1920x1080 monitors:
+            // in SinglePlayer, 2P's CommonMonitor/MainBG is scaled to (0,0,0), or viewport aspect < 0.95!
+            bool anyMonitorScaledZero = false;
+            for (int m = 0; m < commonMonitors.Length; m++)
+            {
+                if (commonMonitors[m] != null && commonMonitors[m].transform.lossyScale.x < 0.01f)
+                {
+                    anyMonitorScaledZero = true;
+                    break;
+                }
+            }
+            bool camPortrait = Camera.main != null && Camera.main.aspect < 0.95f;
+            bool screenPortrait = Screen.height > 0 && Screen.width <= Screen.height;
+            _isSinglePlayerDetected = anyMonitorScaledZero || camPortrait || screenPortrait;
+
+            // Prepare 1.15 ChangeScreen_04 prefab ONCE (zero per-transition material cloning, disable heavy 5.0s Prewarm!)
+            if (DetectedVersionCode > 0 && DetectedVersionCode < 220 &&
+                ChangeScreenSplashPrefab != null && !_patchedSplashTransitionPrefab)
+            {
+                _patchedSplashTransitionPrefab = true;
+                PatchScreenPosWaveMaterials(ChangeScreenSplashPrefab, _isSinglePlayerDetected, logInfo);
+                DisableParticlePrewarmOnPrefab(ChangeScreenSplashPrefab, logInfo);
+            }
 
             int applied = 0;
             for (int i = 0; i < commonMonitors.Length; i++)
@@ -347,6 +437,10 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                             // Remap any version-shifted 3D Renderer layers (e.g. 1.60 layers 9/10 -> 1.70 CMN_BG layer 12)
                             // and ensure Lights inside themedBg illuminate the remapped layer!
                             Remap3DLayersForHostCamera(themedBg, "CMN_BG", logInfo);
+
+                            // Legacy 1.15 (SplashPlus) MainBG uses SpriteRenderer + ParticleSystemRenderer with VisibleInsideMask
+                            // (zero UGUI Images). Replicate 1.15 CommonProcess/BackGround/Main's SortingGroup(BackGround) + 1080x1080 SpriteMask!
+                            ConfigureLegacySpriteMainBgIfNeeded(themedBg, logInfo);
 
                             // Rewire MonitorBackgroundTownController fields (including BG/Null/Niji BPM animator!)
                             Animator newBgAnim = themedBg.GetComponent<Animator>();
@@ -650,6 +744,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
 
             var counters = new List<RectTransform>();
             var positions = new List<Vector2>();
+            var counterRestores = new List<Action>();
 
             var replacement = UnityEngine.Object.Instantiate(templateFar, animator.transform, false);
             replacement.name = "UI_FarBackground";
@@ -662,6 +757,11 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                     asset.clip = oldClip;
                     cue.duration = oldDuration;
                 }
+                for (int i = counterRestores.Count - 1; i >= 0; i--)
+                {
+                    try { counterRestores[i](); } catch { }
+                }
+                counterRestores.Clear();
                 for (int i = 0; i < counters.Count; i++)
                 {
                     if (counters[i] == null || oldTrack == null) continue;
@@ -686,6 +786,10 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             {
                 if (oldTrack != null && newLabel != null)
                 {
+                    var layout = _pack != null ? _pack.Layout : null;
+                    bool hasLayout = layout != null && layout.HasResultTrackLayout;
+                    Vector2 targetPos = hasLayout ? layout.ResultTrackNumPos : new Vector2(70f, 0.4f);
+
                     string[] counterNames = new[] { "NUM_TrackNumber_Outline", "NUM_TrackNumber" };
                     for (int i = 0; i < counterNames.Length; i++)
                     {
@@ -695,7 +799,53 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                             counters.Add(rt);
                             positions.Add(rt.anchoredPosition);
                             rt.SetParent(newLabel, false);
-                            rt.anchoredPosition = new Vector2(70f, 0.4f);
+                            rt.anchoredPosition = targetPos;
+
+                            if (hasLayout)
+                            {
+                                var sc = rt.GetComponent<SpriteCounter>();
+                                if (sc != null)
+                                {
+                                    bool isOutline = (i == 0);
+                                    float targetScale = isOutline ? layout.ResultTrackOutlineScale : layout.ResultTrackFillScale;
+                                    float targetRel1X = layout.ResultTrackDigitRelX;
+
+                                    if (sc.FrameList != null && sc.FrameList.Count > 0)
+                                    {
+                                        var savedScales = new float[sc.FrameList.Count];
+                                        var savedRels = new Vector2[sc.FrameList.Count];
+                                        for (int f = 0; f < sc.FrameList.Count; f++)
+                                        {
+                                            savedScales[f] = sc.FrameList[f].Scale;
+                                            savedRels[f] = sc.FrameList[f].RelativePosition;
+                                            sc.FrameList[f].Scale = targetScale;
+                                            if (f == 1)
+                                                sc.FrameList[f].RelativePosition = new Vector2(targetRel1X, savedRels[f].y);
+                                        }
+                                        Color savedCol = sc.color;
+                                        if (isOutline)
+                                            sc.SetColor(layout.ResultTrackOutlineColor);
+                                        sc.SetAllDirty();
+
+                                        SpriteCounter capSc = sc;
+                                        bool capOutline = isOutline;
+                                        counterRestores.Add(() =>
+                                        {
+                                            if (capSc == null) return;
+                                            if (capSc.FrameList != null)
+                                            {
+                                                for (int f = 0; f < capSc.FrameList.Count && f < savedScales.Length; f++)
+                                                {
+                                                    capSc.FrameList[f].Scale = savedScales[f];
+                                                    capSc.FrameList[f].RelativePosition = savedRels[f];
+                                                }
+                                            }
+                                            if (capOutline) capSc.SetColor(savedCol);
+                                            capSc.SetAllDirty();
+                                        });
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -895,6 +1045,228 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             }
         }
 
+        /// <summary>
+        /// 1.15 (SplashPlus) UI_CMN_BG is built from SpriteRenderers + ParticleSystems (zero UGUI Images),
+        /// relying on 1.15 CommonProcess/BackGround/Main having a SortingGroup(sortingLayer="BackGround")
+        /// and a 1080x1080 SpriteMask (all renderers use VisibleInsideMask), plus built-in Sprites/Default material.
+        /// Safely no-ops for 1.20+ themes which use UGUI Images.
+        /// </summary>
+        private void ConfigureLegacySpriteMainBgIfNeeded(GameObject themedBg, Action<string> logInfo)
+        {
+            if (themedBg == null) return;
+            var srs = themedBg.GetComponentsInChildren<SpriteRenderer>(true);
+            if (srs == null || srs.Length == 0) return;
+            var imgs = themedBg.GetComponentsInChildren<Image>(true);
+            if (imgs != null && imgs.Length > 0) return;
+
+            // On hidden zero-scale 2P monitor in SinglePlayer, turn off BG_Parts so we don't waste CPU/GPU
+            // simulating 15 invisible ParticleSystems + 52 SpriteRenderers every single frame!
+            if (themedBg.transform.lossyScale.x < 0.01f)
+            {
+                var bgParts = themedBg.transform.Find("BG_Parts");
+                if (bgParts != null) bgParts.gameObject.SetActive(false);
+                if (logInfo != null)
+                    logInfo("[LegacySpriteBG] Disabled BG_Parts on hidden zero-scale monitor '" + themedBg.name + "' to save CPU/GPU.");
+                return;
+            }
+
+            int assignedDefaultMat = 0;
+            for (int i = 0; i < srs.Length; i++)
+            {
+                var sr = srs[i];
+                if (sr == null) continue;
+                if (sr.sharedMaterial == null)
+                {
+                    if (_defaultSpriteMaterial == null)
+                    {
+                        var sh = Shader.Find("Sprites/Default");
+                        if (sh != null)
+                            _defaultSpriteMaterial = new Material(sh) { name = "MaiTheme_SpritesDefault" };
+                    }
+                    if (_defaultSpriteMaterial != null)
+                    {
+                        sr.sharedMaterial = _defaultSpriteMaterial;
+                        assignedDefaultMat++;
+                    }
+                }
+            }
+
+            // Replicate 1.15 CommonProcess/BackGround/Main SortingGroup (BackGround layer, order 0)
+            var sg = themedBg.GetComponent<UnityEngine.Rendering.SortingGroup>();
+            if (sg == null) sg = themedBg.AddComponent<UnityEngine.Rendering.SortingGroup>();
+            sg.sortingLayerName = "BackGround";
+            sg.sortingOrder = 0;
+
+            // Replicate 1.15 CommonProcess/BackGround/Main SpriteMask (1080x1080 world units) via reflection
+            // so no extra compile-time module reference (UnityEngine.SpriteMaskModule) is required!
+            bool maskAdded = false;
+            try
+            {
+                System.Type maskType = System.Type.GetType("UnityEngine.SpriteMask, UnityEngine.SpriteMaskModule", false);
+                if (maskType != null)
+                {
+                    Component maskComp = themedBg.GetComponent(maskType) ?? themedBg.AddComponent(maskType);
+                    if (maskComp != null)
+                    {
+                        if (_mask1080Sprite == null)
+                        {
+                            // Texture2D.whiteTexture is 4x4; ppu = 4 / 1080 => exact 1080x1080 world-unit square mask!
+                            _mask1080Sprite = Sprite.Create(
+                                Texture2D.whiteTexture,
+                                new Rect(0f, 0f, Texture2D.whiteTexture.width, Texture2D.whiteTexture.height),
+                                new Vector2(0.5f, 0.5f),
+                                Texture2D.whiteTexture.width / 1080f);
+                            _mask1080Sprite.name = "MaiTheme_1080SquareMask";
+                        }
+                        var spProp = maskType.GetProperty("sprite", BindingFlags.Instance | BindingFlags.Public);
+                        if (spProp != null)
+                        {
+                            spProp.SetValue(maskComp, _mask1080Sprite, null);
+                            maskAdded = true;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // 1.15's RD3FX/FX/mm/FX_ScreenPosWave & FX_HalftoneTransition hardcode `frac(screenUV.x * 2.0)`
+            // for dual-screen cabinets (2160x1920, where x=0.5 is the bezel between 1P and 2P).
+            // On SinglePlayer (even on a landscape 1920x1080 monitor!), 1P fills the camera viewport [0,1],
+            // so x=0.5 falls dead-center on 1P. Halving _WaveCount and snapping to k * 4*PI makes x=0.5
+            // C-infinity seamless (phase jump = 2*k*PI) AND restores original arcade wave density!
+            int fixedWaves = PatchScreenPosWaveMaterials(themedBg, _isSinglePlayerDetected, logInfo);
+
+            if (logInfo != null)
+            {
+                logInfo(string.Format(
+                    "[LegacySpriteBG] Configured 1.15-style MainBG '{0}': SortingGroup(BackGround,0), SpriteMask1080={1}, Sprites/Default={2}/{3}, SeamlessWaves={4} (singlePlayer={5}, screen={6}x{7}, camAspect={8:0.00})",
+                    themedBg.name, maskAdded, assignedDefaultMat, srs.Length, fixedWaves,
+                    _isSinglePlayerDetected, Screen.width, Screen.height,
+                    Camera.main != null ? Camera.main.aspect : 0f));
+            }
+        }
+
+        private int PatchScreenPosWaveMaterials(GameObject root, bool isSinglePlayer, Action<string> logInfo)
+        {
+            if (root == null) return 0;
+            var allRenderers = root.GetComponentsInChildren<Renderer>(true);
+            if (allRenderers == null || allRenderers.Length == 0) return 0;
+
+            var clonedWaveMats = new Dictionary<Material, Material>();
+            const float fourPi = 4f * Mathf.PI;
+            int fixedCount = 0;
+
+            for (int i = 0; i < allRenderers.Length; i++)
+            {
+                var r = allRenderers[i];
+                if (r == null) continue;
+                var sm = r.sharedMaterial;
+                if (sm == null || !sm.HasProperty("_WaveCount") || !sm.HasProperty("_WaveFillAmount"))
+                    continue;
+
+                Material cloned;
+                if (!clonedWaveMats.TryGetValue(sm, out cloned))
+                {
+                    cloned = new Material(sm);
+                    cloned.name = sm.name + "_Seamless";
+                    float origCount = cloned.GetFloat("_WaveCount");
+                    if (Mathf.Abs(origCount) > 0.01f)
+                    {
+                        float target = isSinglePlayer ? (origCount * 0.5f) : origCount;
+                        int k = Mathf.RoundToInt(target / fourPi);
+                        if (k == 0) k = origCount > 0f ? 1 : -1;
+                        float snapped = k * fourPi;
+                        cloned.SetFloat("_WaveCount", snapped);
+                    }
+                    clonedWaveMats[sm] = cloned;
+                    _ownedMaterials.Add(cloned);
+                }
+                r.sharedMaterial = cloned;
+                fixedCount++;
+            }
+
+            return fixedCount;
+        }
+
+        private static System.Type _psType;
+        private static PropertyInfo _psMainProp;
+        private static PropertyInfo _psPrewarmProp;
+        private static MethodInfo _psSimulateMethod;
+        private static MethodInfo _psPlayMethod;
+        private static bool _psReflectionInit;
+
+        private static void EnsureParticleReflection()
+        {
+            if (_psReflectionInit) return;
+            _psReflectionInit = true;
+            try
+            {
+                _psType = System.Type.GetType("UnityEngine.ParticleSystem, UnityEngine.ParticleSystemModule", false);
+                if (_psType == null) return;
+                _psMainProp = _psType.GetProperty("main", BindingFlags.Instance | BindingFlags.Public);
+                if (_psMainProp != null)
+                    _psPrewarmProp = _psMainProp.PropertyType.GetProperty("prewarm", BindingFlags.Instance | BindingFlags.Public);
+                _psSimulateMethod = _psType.GetMethod("Simulate", new[] { typeof(float), typeof(bool), typeof(bool) });
+                _psPlayMethod = _psType.GetMethod("Play", new[] { typeof(bool) });
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Disables synchronous 5.0-second ParticleSystem.prewarm on ChangeScreen_04 prefab so Instantiate()
+        /// never stalls Unity's main thread when starting a transition.
+        /// </summary>
+        private static void DisableParticlePrewarmOnPrefab(GameObject prefab, Action<string> logInfo)
+        {
+            if (prefab == null) return;
+            EnsureParticleReflection();
+            if (_psType == null || _psMainProp == null || _psPrewarmProp == null) return;
+
+            int disabled = 0;
+            try
+            {
+                var comps = prefab.GetComponentsInChildren(_psType, true);
+                if (comps != null)
+                {
+                    for (int i = 0; i < comps.Length; i++)
+                    {
+                        var ps = comps[i];
+                        if (ps == null) continue;
+                        object mainMod = _psMainProp.GetValue(ps, null);
+                        if (mainMod != null && (bool)_psPrewarmProp.GetValue(mainMod, null))
+                        {
+                            _psPrewarmProp.SetValue(mainMod, false, null);
+                            disabled++;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (disabled > 0 && logInfo != null)
+                logInfo("[LegacySpriteBG] Disabled heavy synchronous ParticleSystem.prewarm on " + disabled + " emitters in '" + prefab.name + "'.");
+        }
+
+        private static void WarmStartSplashTransitionBubbles(GameObject instance)
+        {
+            if (instance == null) return;
+            EnsureParticleReflection();
+            if (_psType == null || _psSimulateMethod == null || _psPlayMethod == null) return;
+
+            try
+            {
+                var idleTr = instance.transform.Find("Sprites/FX_Bubble_Idle");
+                if (idleTr == null) return;
+                var ps = idleTr.GetComponent(_psType);
+                if (ps == null) return;
+                // Lightweight 1.8s warm-start so bubbles already float across the green soda during Loop
+                // (still ~6x cheaper than 5.0s x 2 monitors synchronous Prewarm)
+                _psSimulateMethod.Invoke(ps, new object[] { 1.8f, true, true });
+                _psPlayMethod.Invoke(ps, new object[] { true });
+            }
+            catch { }
+        }
+
         private static void ConfigureBgCanvases(GameObject themedRoot, GameObject parentObj)
         {
             Canvas parentCanvas = parentObj != null ? parentObj.GetComponentInParent<Canvas>() : null;
@@ -966,13 +1338,28 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                     ? string.Format(" | 3D=(mesh={0}/{1}, mat={2}/{3})", validMeshes, mfs.Length, validMats, mrs != null ? mrs.Length : 0)
                     : string.Empty;
 
+                var srs = root.GetComponentsInChildren<SpriteRenderer>(true);
+                int validSrSp = 0, validSrMat = 0;
+                if (srs != null)
+                {
+                    for (int i = 0; i < srs.Length; i++)
+                    {
+                        if (srs[i] == null) continue;
+                        if (srs[i].sprite != null) validSrSp++;
+                        if (srs[i].sharedMaterial != null) validSrMat++;
+                    }
+                }
+                string srInfo = (srs != null && srs.Length > 0)
+                    ? string.Format(" | SR=(sp={0}/{1}, mat={2}/{1})", validSrSp, srs.Length, validSrMat)
+                    : string.Empty;
+
                 var anim = root.GetComponent<Animator>();
                 string hydSummary = hydRes != null
                     ? string.Format("hyd={0}/{1} sp={2} via={3}", hydRes.HydratedImages, hydRes.LiveImageCount, hydRes.SpritesBound, hydRes.Strategy)
                     : "hyd=null";
 
                 logInfo(string.Format(
-                    "[BGDiag {0}] active={1} pos={2} scale=({3:0.###},{4:0.###},{5:0.###}) | {6} | Images={7} (active={8}, sp={9}, tex={10}) nullScripts={11}{12} | animCtrl={13} | sample=[{14}]",
+                    "[BGDiag {0}] active={1} pos={2} scale=({3:0.###},{4:0.###},{5:0.###}) | {6} | Images={7} (active={8}, sp={9}, tex={10}) nullScripts={11}{12}{13} | animCtrl={14} | sample=[{15}]",
                     tag,
                     root.activeInHierarchy,
                     root.transform.position,
@@ -980,6 +1367,7 @@ namespace MaiMaiUIThemeSwitcher.Runtime
                     hydSummary,
                     imgs.Length, enabledImgs, withSprite, withTex, nullMbs,
                     meshInfo,
+                    srInfo,
                     anim != null && anim.runtimeAnimatorController != null ? anim.runtimeAnimatorController.name : "NULL",
                     firstImgInfo != "none" ? firstImgInfo : ("NO_SP:" + firstNoSpInfo)));
             }
@@ -1025,12 +1413,31 @@ namespace MaiMaiUIThemeSwitcher.Runtime
             SubBgPrefab = null;
             ChangeScreenMainPrefab = null;
             ChangeScreenAltPrefab = null;
+            ChangeScreenSplashPrefab = null;
             ChangeScreenSubPrefab = null;
             ResultBgPrefab = null;
             TrackStartTownSprite = null;
             TrackStartScrollClip = null;
             HydratePlans = null;
             _pack = null;
+            for (int i = 0; i < _ownedMaterials.Count; i++)
+            {
+                if (_ownedMaterials[i] != null)
+                {
+                    try { UnityEngine.Object.Destroy(_ownedMaterials[i]); } catch { }
+                }
+            }
+            _ownedMaterials.Clear();
+            if (_defaultSpriteMaterial != null)
+            {
+                try { UnityEngine.Object.Destroy(_defaultSpriteMaterial); } catch { }
+                _defaultSpriteMaterial = null;
+            }
+            if (_mask1080Sprite != null)
+            {
+                try { UnityEngine.Object.Destroy(_mask1080Sprite); } catch { }
+                _mask1080Sprite = null;
+            }
             if (Bundle != null)
             {
                 try { Bundle.Unload(true); } catch { }

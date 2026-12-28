@@ -41,6 +41,7 @@ namespace MaiMaiUIThemeSwitcher.Assets
         public const string PathSubBg = "common/prefabs/ui_cmn_subbg";
         public const string PathChangeScreenMain = "process/changescreen/prefabs/changescreen_01";
         public const string PathChangeScreenAlt = "process/changescreen/prefabs/changescreen_02";
+        public const string PathChangeScreenSplash = "process/changescreen/prefabs/changescreen_04";
         public const string PathChangeScreenSub = "process/changescreen/prefabs/sub_changescreen";
         public const string PathResultBg = "process/result/prefabs/ui_background";
         public const string PathTrackStartTown = "common/sprites/mugenmap/ui_cmn_trackstart_mugenmap";
@@ -56,6 +57,8 @@ namespace MaiMaiUIThemeSwitcher.Assets
         private const string ScriptIdCustomImage = "a6cc7b4e5b08b9a987f88c1ed82d4539";
         private const string ScriptIdMultiImage = "b1fe4f08aeae047219ca4feaeca043d1";
         private const string ScriptIdMultipleImage = "7027c5ce35d4376b179bde43760a3d5e";
+        private const string ScriptIdDecalImage = "65f1f26ea5d7c79b1ebc5905330522fe";
+        private const string ScriptIdCustomWave = "e0107abaf1357ed92237b4691256e0e5";
         private const string ScriptIdBgController = "d14f460d9307a45b583fb88f576c3e0e";
         private const string ScriptIdSubBgController = "e2b66de9444f6114ad21fb83c8d7080f";
 
@@ -118,8 +121,8 @@ namespace MaiMaiUIThemeSwitcher.Assets
             public int SpritesCount;
         }
 
-        private const string CacheFileName = "_maitheme_visual_v6.ab";
-        private const string StampFileName = "_maitheme_visual_v6.stamp";
+        private const string CacheFileName = "_maitheme_visual_v9.ab";
+        private const string StampFileName = "_maitheme_visual_v9.stamp";
 
         // Known Unity 2018.4.7f1 Win64 AssetBundle (ClassID 142) OldTypeHash fallback (also dynamically probed from host StreamingAssets)
         private static readonly byte[] DefaultAssetBundleTypeHash201847 = new byte[]
@@ -147,7 +150,7 @@ namespace MaiMaiUIThemeSwitcher.Assets
 
             var resInfo = new FileInfo(themeRes);
             var ggmInfo = new FileInfo(themeGgm);
-            string expectedStamp = string.Format("v6|{0}|{1}|{2}|{3}",
+            string expectedStamp = string.Format("v9|{0}|{1}|{2}|{3}",
                 resInfo.Length, resInfo.LastWriteTimeUtc.Ticks,
                 ggmInfo.Length, ggmInfo.LastWriteTimeUtc.Ticks);
 
@@ -395,6 +398,23 @@ namespace MaiMaiUIThemeSwitcher.Assets
                 }
             }
 
+            // Unity hardcodes kAssetBundlePathID = 1 when loading an AssetBundle CAB.
+            // If any closure object sits at PathID = 1 (e.g. 1.15 Default-ParticleSystem Material),
+            // relocate it to a fresh local PathID and rewrite all local (0, 1) references!
+            long relocatedPid1 = 0L;
+            if (closureIds.Contains(1L))
+            {
+                relocatedPid1 = nextLocalId++;
+                while (closureIds.Contains(relocatedPid1)) relocatedPid1 = nextLocalId++;
+
+                var containerKeys = new List<string>(containerAssets.Keys);
+                for (int i = 0; i < containerKeys.Count; i++)
+                {
+                    if (containerAssets[containerKeys[i]] == 1L)
+                        containerAssets[containerKeys[i]] = relocatedPid1;
+                }
+            }
+
             // Emit all closure objects (inline Texture2D pixel bytes, localize MonoBehaviour & AnimationClip scripts)
             int texCount = 0;
             int localizedClips = 0;
@@ -444,6 +464,27 @@ namespace MaiMaiUIThemeSwitcher.Assets
                                 Buffer.BlockCopy(data, 0, migrated, 0, 56);
                                 data = migrated;
                             }
+
+                            // If PathID=1 was relocated (e.g. a Material), remap Image m_Material PPtr if it pointed to (0, 1)
+                            if (relocatedPid1 != 0L && data.Length >= 44)
+                            {
+                                string sid = oldType.ScriptIdHex;
+                                if (string.Equals(sid, ScriptIdImage, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(sid, ScriptIdCustomImage, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(sid, ScriptIdMultiImage, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(sid, ScriptIdMultipleImage, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(sid, ScriptIdDecalImage, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(sid, ScriptIdCustomWave, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    int matOff = SkipAlignedString(data, 28);
+                                    if (matOff + 12 <= data.Length &&
+                                        BitConverter.ToInt32(data, matOff) == 0 &&
+                                        BitConverter.ToInt64(data, matOff + 4) == 1L)
+                                    {
+                                        WriteInt64LE(data, matOff + 4, relocatedPid1);
+                                    }
+                                }
+                            }
                         }
                     }
                     else if (obj.ClassID == 21) // Material: localize external built-in m_Shader PPtr (fileID=1 -> local embedded shader)
@@ -463,6 +504,32 @@ namespace MaiMaiUIThemeSwitcher.Assets
                             }
                         }
                     }
+                    else if (obj.ClassID == 23 || obj.ClassID == 137 || obj.ClassID == 199 || obj.ClassID == 212) // Renderers: clear external Materials on SpriteRenderer & remap relocated PathID=1
+                    {
+                        if (data.Length >= 68)
+                        {
+                            int matCount = BitConverter.ToInt32(data, 64);
+                            if (matCount > 0 && matCount <= 64)
+                            {
+                                int mp = 68;
+                                for (int m = 0; m < matCount && mp + 12 <= data.Length; m++)
+                                {
+                                    int mf = BitConverter.ToInt32(data, mp);
+                                    long mpid = BitConverter.ToInt64(data, mp + 4);
+                                    if (obj.ClassID == 212 && mf != 0)
+                                    {
+                                        WriteInt32LE(data, mp, 0);
+                                        WriteInt64LE(data, mp + 4, 0L);
+                                    }
+                                    else if (relocatedPid1 != 0L && mf == 0 && mpid == 1L)
+                                    {
+                                        WriteInt64LE(data, mp + 4, relocatedPid1);
+                                    }
+                                    mp += 12;
+                                }
+                            }
+                        }
+                    }
                     else if (obj.ClassID == 74) // AnimationClip: localize genericBindings script PPtrs!
                     {
                         if (LocalizeAnimationClip(data, resFile, oldScriptPidToLocalPathId))
@@ -474,19 +541,18 @@ namespace MaiMaiUIThemeSwitcher.Assets
                         data = InlineTexture2DStreamData(data, srcResS);
                     }
 
+                    long emittedPid = (pid == 1L && relocatedPid1 != 0L) ? relocatedPid1 : pid;
                     emittedObjects.Add(new EmittedObject
                     {
-                        PathID = pid,
+                        PathID = emittedPid,
                         NewTypeID = newTid,
                         Data = data
                     });
                 }
             }
 
-            // Build AssetBundle (ClassID 142) root object at PathID = 1 (or free PathID)
+            // Unity requires AssetBundle (ClassID 142) root object strictly at PathID = 1!
             long bundleObjPathId = 1L;
-            while (closureIds.Contains(bundleObjPathId) || bundleObjPathId >= 9000001L)
-                bundleObjPathId = nextLocalId++;
 
             // Deterministic CAB name & bundle name
             string cabName;
@@ -1066,6 +1132,7 @@ namespace MaiMaiUIThemeSwitcher.Assets
                 { PathSubBg, 1 },
                 { PathChangeScreenMain, 1 },
                 { PathChangeScreenAlt, 1 },
+                { PathChangeScreenSplash, 1 },
                 { PathChangeScreenSub, 1 },
                 { PathTrackStartTown, 213 },
                 { PathTrackStartScroll, 74 }
@@ -1264,6 +1331,26 @@ namespace MaiMaiUIThemeSwitcher.Assets
                         }
                     }
                 }
+                else if (obj.ClassID == 212) // SpriteRenderer (1.15 SplashPlus MainBG!) -> m_Materials (21) + m_Sprite (213)
+                {
+                    if (size >= 68)
+                    {
+                        int matCount = BitConverter.ToInt32(buf, start + 64);
+                        if (matCount >= 0 && matCount <= 64)
+                        {
+                            int mp = start + 68;
+                            for (int i = 0; i < matCount && mp + 12 <= start + size; i++)
+                            {
+                                enqueueLocal(BitConverter.ToInt32(buf, mp), BitConverter.ToInt64(buf, mp + 4));
+                                mp += 12;
+                            }
+                            // Unity 2018.4 SpriteRenderer: m_Sprite follows Renderer tail (48 bytes after m_Materials)
+                            int spOff = start + 68 + matCount * 12 + 48;
+                            if (spOff + 12 <= start + size)
+                                enqueueLocal(BitConverter.ToInt32(buf, spOff), BitConverter.ToInt64(buf, spOff + 4));
+                        }
+                    }
+                }
                 else if (obj.ClassID == 213) // Sprite -> Texture2D
                 {
                     int p = SkipAlignedString(buf, start);
@@ -1390,7 +1477,9 @@ namespace MaiMaiUIThemeSwitcher.Assets
                            string.Equals(scriptIdHex, ScriptIdCustomImage, StringComparison.OrdinalIgnoreCase);
             bool isMulti = string.Equals(scriptIdHex, ScriptIdMultiImage, StringComparison.OrdinalIgnoreCase);
             bool isMultiple = string.Equals(scriptIdHex, ScriptIdMultipleImage, StringComparison.OrdinalIgnoreCase);
-            if (!isImage && !isMulti && !isMultiple)
+            bool isDecal = string.Equals(scriptIdHex, ScriptIdDecalImage, StringComparison.OrdinalIgnoreCase);
+            bool isCustomWave = string.Equals(scriptIdHex, ScriptIdCustomWave, StringComparison.OrdinalIgnoreCase);
+            if (!isImage && !isMulti && !isMultiple && !isDecal && !isCustomWave)
                 return;
 
             // m_Material (12)
@@ -1433,6 +1522,19 @@ namespace MaiMaiUIThemeSwitcher.Assets
                         p += 12;
                     }
                 }
+            }
+            else if (isDecal)
+            {
+                // ExpansionImage.ExpansionImage._expantionSprite immediately follows Image fields
+                if (p + 12 <= end)
+                    enqueueLocal(BitConverter.ToInt32(buf, p), BitConverter.ToInt64(buf, p + 4));
+            }
+            else if (isCustomWave)
+            {
+                // ExpansionImage.CustomWave: _drawType(4) + _blendType(4) -> _edgeSprite(12)
+                p += 8;
+                if (p + 12 <= end)
+                    enqueueLocal(BitConverter.ToInt32(buf, p), BitConverter.ToInt64(buf, p + 4));
             }
         }
 
